@@ -1,6 +1,6 @@
 # Attention Counts Bonds
 
-**PET, an interatomic transformer, counts bonds the way language models count characters, and rediscovered the octet rule to decide when an atom is full.**
+**[PET](https://huggingface.co/lab-cosmo/upet), an interatomic transformer, counts bonds the way language models count characters, and rediscovered the octet rule to decide when an atom is full.**
 
 Explainer: https://claude.ai/artifact/USKGqxDyVNKcG3qYxYd2xP
 
