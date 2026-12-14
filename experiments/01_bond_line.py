@@ -13,7 +13,7 @@ from ase.data import covalent_radii as RCOV
 from scipy.stats import gaussian_kde
 from sklearn.metrics import roc_auc_score
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-from acb.core import m, fwd3, ROW2, ROW3, _name
+from acb.core import clean_json, m, fwd3, ROW2, ROW3, _name
 torch.set_grad_enabled(False)
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 ELS = set(ROW2 + ROW3)
@@ -46,5 +46,5 @@ res = dict(checkpoint=_name, structures=len(STR), pairs=int(len(b)), covalent_sh
            auc_dist_zone=float(roc_auc_score(cov[zone], -d[zone])))
 if np.isfinite(bstar):
     pred = b > bstar; res.update(balanced_accuracy=float(balanced_acc(pred, cov)), balanced_accuracy_zone=float(balanced_acc(pred[zone], cov[zone])))
-json.dump(res, open(os.path.join(ROOT, 'results', f'01_bond_line_{_name}.json'), 'w'), indent=1)
+json.dump(clean_json(res), open(os.path.join(ROOT, 'results', f'01_bond_line_{_name}.json'), 'w'), indent=1)
 print(json.dumps(res, indent=1))

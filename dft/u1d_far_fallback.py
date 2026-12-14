@@ -12,20 +12,11 @@ def robust(sym, pos):
         if mf.converged: return mf.e_tot * HA
     return np.nan
 lib.num_threads(4); eH = robust(['H'], np.zeros((1, 3))); print('H atom', eH, flush=True)
-D = json.load(open('u1_dft_A.json')); T = {key(t): t for t in TASKS}
+D = json.load(open('dft_staircase.json')); T = {key(t): t for t in TASKS}
 for kk, v in D.items():
     if not kk.startswith('A:'): continue
     E = np.array([np.nan if x is None else x for x in v['E']], float)
     if np.isfinite(E[-1]): continue
     s, X, Y, k, d0, rs = T[kk]; pos = positions(k, d0, 4.5); efr = robust([X] + [Y] * (k - 1), pos[[0] + list(range(2, k + 1))]) if k > 1 else robust([X], pos[:1])
     E[-1] = efr + eH; v.update(E=E.tolist(), B=float(E[-1] - np.nanmin(E[:-1])), n_nan=int(np.isnan(E).sum()), far_from_fragments=True); print(kk, round(v['B'], 3), flush=True)
-json.dump(D, open('u1_dft_A.json', 'w'), indent=0)
-# Y4 amino (and any other NaN far point in Y4)
-sys.argv = ['y4', 'dft']; src4 = open('y4_double_bond_rule.py').read().split("\nif __name__ == '__main__':")[0]; G = {}; exec(src4, G)
-D4 = json.load(open('y4_dft.json'))
-for site in G['SITES']:
-    name = site[0]; E = np.array([np.nan if x is None else x for x in D4[name]['E']], float)
-    if np.isfinite(E[-1]): continue
-    s2, p2, d = G['geometry'](*site[:3]); E[-1] = robust(list(s2), p2) + eH
-    D4[name].update(E=E.tolist(), B=float(E[-1] - np.nanmin(E[:-1])), n_nan=int(np.isnan(E).sum()), far_from_fragments=True); print('Y4', name, round(D4[name]['B'], 3), flush=True)
-json.dump(D4, open('y4_dft.json', 'w'), indent=0)
+json.dump(D, open('dft_staircase.json', 'w'), indent=0)

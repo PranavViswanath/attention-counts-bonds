@@ -1,4 +1,4 @@
-"""Piece-level restore and inject hooks for the route experiment (notebook CU / CU-2).
+"""Piece-level restore and inject hooks for experiments/04_route.py.
 Token types around atom X in a frame X H_k + H: X, Hin (the incoming H), Hold (existing H); bond tokens by direction
 X->Hin, X->Hold, Hin->X, Hold->X, H-H. Pieces, per block b and token type:
   attn.b.h|type   one head's attention output (A @ v, before the output projection) on that type's rows
@@ -9,7 +9,7 @@ X->Hin, X->Hold, Hin->X, Hold->X, H-H. Pieces, per block b and token type:
 record(g) returns a dict to fill and the hooks that fill it; restorer(S, R, L) returns hooks that set the pieces S to
 their values in record R (layout L)."""
 import torch
-from .core import m, NL, dev
+from .core import m, NL, H, dev
 
 
 CT = ['X', 'Hin', 'Hold']; PT = ['X->Hin', 'X->Hold', 'Hin->X', 'Hold->X', 'H-H']
@@ -73,13 +73,13 @@ def restorer(S, R, L):
         for typ, _ in P[('comb', l)]: ix = L['edges'][typ]; x[ix] = R[('comb', l)][ix]
         return x
     return dict(omod=om, hmod=hm, emod=em, imod=im, cmod=cm)
-PIECES = [f'attn.{b}.{h}|{t}' for b in range(NL) for h in range(8) for t in CT + PT] + [f'cmlp.{b}|{t}' for b in range(NL) for t in CT] + \
+PIECES = [f'attn.{b}.{h}|{t}' for b in range(NL) for h in range(H) for t in CT + PT] + [f'cmlp.{b}|{t}' for b in range(NL) for t in CT] + \
          [f'{k}.{b}|{t}' for k in ('bmlp', 'comb', 'init') for b in range(NL) for t in PT]
 GROUPS = {}
 for b in range(NL):
-    GROUPS[f'G atom attention (entry) b{b}'] = [f'attn.{b}.{h}|{t}' for h in range(8) for t in ('X', 'X->Hin', 'X->Hold')]
+    GROUPS[f'G atom attention (entry) b{b}'] = [f'attn.{b}.{h}|{t}' for h in range(H) for t in ('X', 'X->Hin', 'X->Hold')]
     GROUPS[f'G all MLPs b{b}'] = [f'cmlp.{b}|{t}' for t in CT] + [f'bmlp.{b}|{t}' for t in PT]
     GROUPS[f'G merges b{b}'] = [f'comb.{b}|{t}' for t in PT]
-    GROUPS[f'G H-sequence attention b{b}'] = [f'attn.{b}.{h}|{t}' for h in range(8) for t in ('Hin', 'Hold', 'Hin->X', 'Hold->X', 'H-H')]
+    GROUPS[f'G H-sequence attention b{b}'] = [f'attn.{b}.{h}|{t}' for h in range(H) for t in ('Hin', 'Hold', 'Hin->X', 'Hold->X', 'H-H')]
 GROUPS['G all atom attention (entry)'] = sum([GROUPS[f'G atom attention (entry) b{b}'] for b in range(NL)], [])
 GROUPS['G everything downstream'] = [p for p in PIECES if p not in GROUPS['G all atom attention (entry)']]

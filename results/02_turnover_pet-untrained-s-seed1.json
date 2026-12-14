@@ -87,11 +87,11 @@
     0.7975579723715782
    ],
    "counter_monotone": true,
-   "kappa_star": NaN,
+   "kappa_star": null,
    "kappa_star_per_frame": [
-    NaN,
-    NaN,
-    NaN
+    null,
+    null,
+    null
    ],
    "G": [
     0.08553918202718158,
@@ -134,11 +134,11 @@
     0.8611491844058037
    ],
    "counter_monotone": true,
-   "kappa_star": NaN,
+   "kappa_star": null,
    "kappa_star_per_frame": [
-    NaN,
-    NaN,
-    NaN
+    null,
+    null,
+    null
    ],
    "G": [
     0.024838288625081972,
@@ -181,11 +181,11 @@
     0.8057815730571747
    ],
    "counter_monotone": true,
-   "kappa_star": NaN,
+   "kappa_star": null,
    "kappa_star_per_frame": [
-    NaN,
-    NaN,
-    NaN
+    null,
+    null,
+    null
    ],
    "G": [
     -0.01815525690714459,
@@ -228,11 +228,11 @@
     0.8690527975559235
    ],
    "counter_monotone": true,
-   "kappa_star": NaN,
+   "kappa_star": null,
    "kappa_star_per_frame": [
     1.2167197042160254,
-    NaN,
-    NaN
+    null,
+    null
    ],
    "G": [
     0.04690011342366596,
@@ -416,11 +416,11 @@
     0.8710144460201263
    ],
    "counter_monotone": true,
-   "kappa_star": NaN,
+   "kappa_star": null,
    "kappa_star_per_frame": [
-    NaN,
-    NaN,
-    NaN
+    null,
+    null,
+    null
    ],
    "G": [
     -0.021255016326904297,

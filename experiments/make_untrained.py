@@ -1,5 +1,6 @@
 """Untrained control: PET-MAD-S's architecture with every submodule's reset_parameters() called (PyTorch default
-initialisation, as at the start of training), saved in the layout acb.pet reads. Seeds 1, 2, 3.
+initialisation of every layer with weights: embeddings, attention, MLPs, heads). Buffers without parameters (the
+energy scaler and composition baseline) keep their values. Saved in the layout acb.pet reads. Seeds 1, 2, 3.
 usage: python experiments/make_untrained.py <seed>"""
 import sys, os, torch, warnings
 warnings.filterwarnings('ignore')

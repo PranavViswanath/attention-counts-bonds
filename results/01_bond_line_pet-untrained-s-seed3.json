@@ -4,7 +4,7 @@
  "pairs": 303658,
  "covalent_share": 0.11510317528271938,
  "zone_pairs": 56669,
- "bstar": NaN,
+ "bstar": null,
  "auc_b": 0.737948667504178,
  "auc_b_zone": 0.5927237402245841,
  "auc_dist_zone": 0.9946624854591294

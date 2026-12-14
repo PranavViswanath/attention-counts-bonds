@@ -1,8 +1,8 @@
-"""DFT octet staircase in PET-MAD's own convention: r2SCAN, restricted with Fermi smearing 0.002 Ha (annealed from
-0.02 Ha when needed), def2-TZVP, grid level 3. Hydride frames X H_k, k = 1..5 (X-H 1.10 A row 2, 1.45 A row 3), the
+"""DFT octet staircase: r2SCAN (PET-MAD's functional), def2-TZVP, grid level 3, spin-restricted (ROKS for odd electron
+counts) with Fermi smearing 0.002 Ha (annealed from 0.02 Ha when needed). Run from dft/. Hydride frames X H_k, k = 1..5 (X-H 1.10 A row 2, 1.45 A row 3), the
 k-th H on r = 0.8..2.0 A by 0.1 plus 4.5 A; binding = E(4.5) - min_r E. Every scan runs outward and inward with density
 continuation and keeps the lower energy per point.
-usage: U1_SETS=A python u1_dft_matched.py dft"""
+usage: python u1_dft_matched.py  (writes dft_staircase.json; then u1c_retry.py, then u1d_far_fallback.py)"""
 import os, sys, json, time, numpy as np
 MODE = sys.argv[1] if len(sys.argv) > 1 else 'dft'
 geoms = {1: [[0, 0, 1]], 2: [[np.sin(np.radians(52.5)), 0, np.cos(np.radians(52.5))], [-np.sin(np.radians(52.5)), 0, np.cos(np.radians(52.5))]],
@@ -19,21 +19,10 @@ for X in ('C', 'N', 'O', 'Si', 'P', 'S'):
     for Y in ('H', 'F'):
         for k in range(1, 7):
             d0 = BL[X, Y]; TASKS.append(('B', X, Y, k, d0, [round(d0 + x, 3) for x in np.arange(-0.25, 0.551, 0.10)] + [4.5]))
-SETS = os.environ.get('U1_SETS', 'AB'); TASKS = [t for t in TASKS if t[0] in SETS]   # 'A' = the hydride staircase only
-UKS = os.environ.get('U1_UKS', '1') == '1'
+SETS = os.environ.get('U1_SETS', 'A'); TASKS = [t for t in TASKS if t[0] in SETS]   # 'A' = the hydride staircase only
+UKS = os.environ.get('U1_UKS', '0') == '1'
 def positions(k, d0, r): return np.r_[[[0, 0, 0]], [DIR[k][0] * r], DIR[k][1:] * d0]
 def key(t): return f'{t[0]}:{t[1]}{t[2]}{t[3]}'
-
-if MODE == 'pet':
-    exec(open('s9_gain_site.py').read().split('# validate against the S2 sweep energies')[0])
-    for k_ in KEYS: P[k_].copy_(ORIG[k_])
-    OUT = {}
-    for t in TASKS:
-        s, X, Y, k, d0, rs = t
-        E = np.array([fwd(m.graph(Atoms(X + Y * k, positions=positions(k, d0, r))))[0] for r in rs])
-        OUT[key(t)] = dict(E=E.tolist(), B=float(E[-1] - E[:-1].min()))
-    json.dump(OUT, open('u1_pet' + os.environ.get('U1_TAG', '') + '.json', 'w'), indent=0); print('PET done', len(OUT))
-    sys.exit()
 
 os.environ.setdefault('OMP_NUM_THREADS', '4')
 from pyscf import gto, dft, scf, lib
@@ -90,8 +79,8 @@ if __name__ == '__main__':
         for i, (kk, v) in enumerate(pool.imap_unordered(scan, TASKS)):
             OUT[kk] = v
             print(f'{i + 1:3d}/{len(TASKS)} {kk:10s} B {v["B"]:7.2f} eV  rmin {v["rmin"]:.2f}  passes differ {v["pass_disagree"]:.3f}  2nd-diff {v["max_2nd_diff"]:.2f}  nan {v["n_nan"]}  ({time.time() - t0:.0f} s)', flush=True)
-            json.dump(OUT, open('u1_dft' + os.environ.get('U1_TAG', '') + '.json', 'w'), indent=0)
+            json.dump(OUT, open('dft_staircase.json', 'w'), indent=0)
         cells = [] if not UKS else [('N', 'H', 5), ('N', 'F', 5), ('P', 'H', 5), ('P', 'F', 5), ('O', 'H', 6), ('O', 'F', 6), ('S', 'H', 6), ('S', 'F', 6), ('N', 'F', 3), ('P', 'F', 3), ('S', 'F', 2), ('C', 'H', 4)]
         for kk, v in pool.imap_unordered(uks_bde, cells):
             OUT['UKS:' + kk] = v; print(f'UKS vertical BDE {kk}: {v:.2f} eV', flush=True)
-    json.dump(OUT, open('u1_dft' + os.environ.get('U1_TAG', '') + '.json', 'w'), indent=0); print('done', time.time() - t0)
+    json.dump(OUT, open('dft_staircase.json', 'w'), indent=0); print('done', time.time() - t0)

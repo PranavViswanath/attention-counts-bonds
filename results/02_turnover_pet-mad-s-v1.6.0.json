@@ -136,7 +136,7 @@
    "counter_monotone": true,
    "kappa_star": 3.0958102607534603,
    "kappa_star_per_frame": [
-    NaN,
+    null,
     3.0904755088400044,
     2.888103446523752
    ],

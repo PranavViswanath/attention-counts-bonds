@@ -17,7 +17,7 @@ usage: PET_CKPT=checkpoints/pet-mad-s-v1.6.0.ckpt python experiments/04_route.py
 import os, sys, json
 import numpy as np, torch
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-from acb.core import fwd3, xh_graph, CAP, ROW2, ROW3, _name
+from acb.core import clean_json, fwd3, xh_graph, CAP, ROW2, ROW3, _name
 from acb.steer import sf_curves, steer_sf, H_tokens, RSB
 from acb.route import layout, record, restorer, PIECES, GROUPS
 torch.set_grad_enabled(False)
@@ -84,5 +84,5 @@ for dname in DIRS:
 pool = {p: np.mean([res['elements'][X]['primary']['single'][p] for X in E2]) for p in PIECES}
 res['top_pieces_primary_pooled'] = sorted(((p, float(v)) for p, v in pool.items()), key=lambda x: -x[1])[:16]
 res['summary_median_capacity_ge_2'] = summ
-json.dump(res, open(os.path.join(ROOT, 'results', f'04_route_{_name}.json'), 'w'), indent=1)
+json.dump(clean_json(res), open(os.path.join(ROOT, 'results', f'04_route_{_name}.json'), 'w'), indent=1)
 print(json.dumps(dict(summary=summ, top=res['top_pieces_primary_pooled'][:8]), indent=1))

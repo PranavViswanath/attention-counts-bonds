@@ -1,15 +1,12 @@
-"""Generalised PET replica for the PET family (PreLN / RMSNorm / SwiGLU feedforward-featurizer checkpoints:
-pet-mad-xs/s/m, pet-omat-*, pet-omad-*, pet-omol-*), written from metatrain/pet/modules/{transformer,backend,
-conditioning}.py. Differences from pet_sparse / u_core handled here:
-  * any number of attention layers per GNN layer (trans.layers.0..T-1); hooks are indexed by the FLATTENED attention
-    block index b = l * T + t (NL_ATT = L * T blocks), so all manifold scripts see "layers" = attention blocks;
-  * charge / spin-multiplicity conditioning (pet-omol): project(cat(charge_emb[q + qmax], spin_emb[2S])) added to the
-    node features after every GNN layer;
-  * state dicts with or without the 'backend.' prefix; attention temperature; cutoff widths from the hypers.
-fwd(g, amod=None, rec=None, idshift=None, charge=0, spin=1): same contract as u_core.fwd3 for the hooks the core tests
-use (amod, rec keys ('A', b), ('Afull', b), ('q', b), ('k', b), ('lm', b), ('v', b), ('ed', b), ('xin', b), 'en'), all
-indexed by attention block b.
-Returns the raw energy (sum of per-atom raw energies); multiply by SCALE (measured against official metatrain)."""
+"""PET (PreLN transformer, RMSNorm, SwiGLU, feedforward featurizer) rewritten from metatrain's pet modules so every
+attention map and MLP can be read and edited. Hooks are indexed by attention block b (NL_ATT = GNN layers x attention
+layers per GNN layer).
+PETGen(path).fwd(g, amod=None, rec=None, ...) returns the raw energy (sum of per-atom raw energies); multiply by the
+energy scale measured against official metatrain (experiments/00_verify_replica.py).
+  amod(b, A)       edits block b's attention (atoms, heads, tokens, tokens); token 0 is the atom's own token
+  rec              filled with ('A', b), ('Afull', b) (attention after amod), ('q', b), ('k', b), ('v', b), 'en', ...
+  omod, hmod, emod, imod, cmod   edit the attention outputs, atom-MLP hidden units, bond-MLP hidden units, fresh bond
+                   states and merge outputs (used by acb/route.py)"""
 import math, torch, torch.nn.functional as F, numpy as np
 from ase.neighborlist import neighbor_list
 from .checkpoint import load
@@ -86,7 +83,7 @@ class PETGen:
     def pair_qkv(self, l, zx, zy, vec, sink=False):
         """ZERO-CONTEXT query of centre element zx and keys / values of neighbour elements zy (n,) at edge vectors vec (n, 3)
         for attention block l (t = 0): layer l's own weights on the initial node / edge embeddings (no history). Exact for
-        l = 0 (block 0 is pairwise). Returns q (H, hd), k (n, H, hd), v (n, H, hd). (NAT5)"""
+        l = 0 (block 0 is pairwise). Returns q (H, hd), k (n, H, hd), v (n, H, hd)."""
         P = self.P; dev = self.dev; H = self.H; p = f'gnn_layers.{l}'; tp = f'{p}.trans.layers.0'; sp = P['species_to_species_index']
         zx = torch.as_tensor([int(zx)], device=dev); zy = torch.as_tensor(zy, device=dev).long()
         node = P['node_embedders.0.weight'][sp[zx]]
@@ -100,7 +97,7 @@ class PETGen:
         return (q[0], k[1:], v[1:], k[0]) if sink else (q[0], k[1:], v[1:])
     def pair_logits(self, l, zi, zj, vec):
         """ZERO-CONTEXT centre-row logit gap to the sink, block l: (q(Z_i) . (k(Z_j, vec) - k_sink(Z_i))) / sqrt(hd) per edge
-        and head, (E, H); no cutoff bias. Exact for l = 0. (NAT5)"""
+        and head, (E, H); no cutoff bias. Exact for l = 0."""
         zi = torch.as_tensor(zi, device=self.dev).long(); zj = torch.as_tensor(zj, device=self.dev).long(); vec = torch.as_tensor(vec, dtype=torch.float32, device=self.dev).reshape(-1, 3)
         out = torch.empty((len(zi), self.H), device=self.dev)
         for z in torch.unique(zi).tolist():
@@ -108,10 +105,10 @@ class PETGen:
             out[msk] = ((k - k0[None]) * q[None]).sum(-1) / (math.sqrt(hd) * self.temp)
         return out
     def fwd(self, g, amod=None, rec=None, idshift=None, charge=0, spin=1, Zover=None, kmod=None, kgeo=None, geo_over=None, hmod=None, omod=None, emod=None, wrec=None, imod=None, cmod=None):
-        """kgeo (NAT5): dict(edges=[(e, vec_target)], which='k' | 'v'): at every block, the listed edge tokens' KEY (or VALUE)
+        """kgeo: dict(edges=[(e, vec_target)], which='k' | 'v'): at every block, the listed edge tokens' KEY (or VALUE)
         is recomputed from the layer's token built with the geometry input at vec_target (the live history, neighbour
         embedding and everything else unchanged); all other uses of the token (query, residual stream) are untouched.
-        geo_over (NAT5): [(e, vec_target)]: the listed edges' geometry input (edge_embedder of every layer) reads vec_target
+        geo_over: [(e, vec_target)]: the listed edges' geometry input (edge_embedder of every layer) reads vec_target
         (the edge's cutoff factor and everything else unchanged): the pair sees itself at r_target in its own inputs."""
         P = self.P; mt = self.meta(g); ki, kj, slot, rev, fc, M, N = mt['ki'], mt['kj'], mt['slot'], mt['rev'], mt['fc'], mt['M'], mt['N']; dev = self.dev; H = self.H
         fac = torch.cat([torch.ones(N, 1, device=dev), fc], 1); logmask = torch.log(fac.clamp_min(1e-15)).masked_fill(fac <= 0, float('-inf'))
@@ -139,7 +136,7 @@ class PETGen:
             parts = [gl, edge_in] if l == 0 else [gl, P[p + '.neighbor_embedder.weight'][nb_sp] + ((kj == 0).float()[:, None] * idshift[f'nb{l}'][None] if (idshift is not None and f'nb{l}' in idshift) else 0), edge_in]
             ed = pad(F.linear(F.silu(F.linear(torch.cat(parts, -1), P[p + '.compress.0.weight'], P[p + '.compress.0.bias'])), P[p + '.compress.2.weight'], P[p + '.compress.2.bias']))
             if imod is not None: ed = imod(l, ed)                    # CU: the layer's fresh bond-token state (atoms, M, C), restore/edit
-            if wrec is not None: wrec[('einit', l)] = flat(ed).detach().clone()          # DG: the layer's fresh bond-token state (a write into edge_in via edf)
+            if wrec is not None: wrec[('einit', l)] = flat(ed).detach().clone()          # the layer's fresh bond-token state (a write into edge_in via edf)
             if kgeo is not None:
                 assert self.T == 1, 'kgeo: one attention layer per GNN layer only'
                 ke = torch.as_tensor([e_ for e_, _ in kgeo['edges']], device=dev); vt = torch.stack([torch.as_tensor(v_, dtype=torch.float32, device=dev) for _, v_ in kgeo['edges']])
@@ -151,7 +148,7 @@ class PETGen:
                 c = F.linear(node, P[tp + '.center_contraction.weight'], P[tp + '.center_contraction.bias']) if exp_ else node
                 tok = torch.cat([c[:, None], ed], 1); x = rms(tok, P[tp + '.norm_attention.weight']); pre = tp + '.attention'; B_, T_, C = x.shape; hd = C // H
                 q, k, v = F.linear(x, P[pre + '.input_linear.weight'], P[pre + '.input_linear.bias']).reshape(B_, T_, 3, H, hd).permute(2, 0, 3, 1, 4)
-                if kmod is not None: q, k, v = kmod(b, q, k, v)     # (atoms, H, T, hd) each; NAT5 key / value edits
+                if kmod is not None: q, k, v = kmod(b, q, k, v)     # (atoms, H, T, hd) each
                 if kgeo is not None:
                     xa = rms(ed_alt, P[tp + '.norm_attention.weight']); _, ka, va = F.linear(xa, P[pre + '.input_linear.weight'], P[pre + '.input_linear.bias']).reshape(-1, 3, H, hd).unbind(1)
                     ia, ta = ki[ke], slot[ke] + 1
@@ -163,9 +160,9 @@ class PETGen:
                 if amod is not None: A = amod(b, A)
                 if rec is not None: rec[('Afull', b)] = A.detach().clone()
                 o_ = A @ v                                           # (atoms, H, T, hd): attention output before the output projection
-                if omod is not None: o_ = omod(b, o_)                # CT: reader gradients at the centre row / content edits
+                if omod is not None: o_ = omod(b, o_)                # attention outputs before the output projection
                 a = F.linear(o_.transpose(1, 2).reshape(B_, T_, C), P[pre + '.output_linear.weight'], P[pre + '.output_linear.bias'])
-                if wrec is not None:                                 # DG: per-head writes (output projection split by head; biases are constant)
+                if wrec is not None:                                 # per-head writes (output projection split by head; biases are constant)
                     ph = torch.einsum('nhtd,chd->nhtc', o_.detach(), P[pre + '.output_linear.weight'].view(C, H, hd))
                     wrec[('eattn', b)] = ph[ki, :, slot + 1, :].clone()
                     if exp_: wrec[('nattn', b)] = torch.einsum('nhc,dc->nhd', ph[:, :, 0, :], P[tp + '.center_expansion.weight']).clone()
@@ -174,8 +171,8 @@ class PETGen:
                     xin = rms(node, P[tp + '.norm_center_features.weight'])
                     if rec is not None: rec[('xin', b)] = xin.detach().clone()
                     pc_ = tp + '.center_mlp'; v_, g_ = F.linear(xin, P[pc_ + '.w_in.weight'], P[pc_ + '.w_in.bias']).chunk(2, -1); hid = v_ * torch.sigmoid(g_)
-                    if rec is not None and rec.get('vg'): rec[('cv', b)] = v_[0].detach().clone(); rec[('cg', b)] = g_[0].detach().clone()   # OLF: the two SwiGLU halves
-                    if hmod is not None: hid = hmod(b, hid)          # (atoms, hidden): centre-MLP hidden units (HX helix edits / readers)
+                    if rec is not None and rec.get('vg'): rec[('cv', b)] = v_[0].detach().clone(); rec[('cg', b)] = g_[0].detach().clone()
+                    if hmod is not None: hid = hmod(b, hid)          # (atoms, hidden): centre-MLP hidden units
                     if rec is not None: rec[('hid', b)] = hid.detach().clone()
                     cmo = F.linear(hid, P[pc_ + '.w_out.weight'], P[pc_ + '.w_out.bias']); node = node + cmo
                     if wrec is not None: wrec[('ncm', b)] = cmo.detach().clone()
@@ -184,14 +181,14 @@ class PETGen:
                 if emod is None and not (rec is not None and rec.get('vg')):
                     mo_ = self.ff(rms(ed, P[tp + '.norm_mlp.weight']), tp + '.mlp'); ed = ed + mo_
                     if wrec is not None: wrec[('ebm', b)] = flat(mo_).detach().clone()
-                else:                                                # OLF: bond-token MLP hidden units (record halves / edit); same math as self.ff
+                else:                                                # bond-token MLP hidden units (record halves / edit); same math as self.ff
                     ve, ge = F.linear(rms(ed, P[tp + '.norm_mlp.weight']), P[tp + '.mlp.w_in.weight'], P[tp + '.mlp.w_in.bias']).chunk(2, -1)
                     if rec is not None and rec.get('vg'): rec[('ev', b)] = ve[0].detach().clone(); rec[('eg', b)] = ge[0].detach().clone()
                     he = ve * torch.sigmoid(ge)
                     if emod is not None: he = emod(b, he)            # (atoms, M, hidden)
                     mo_ = F.linear(he, P[tp + '.mlp.w_out.weight'], P[tp + '.mlp.w_out.bias']); ed = ed + mo_
                     if wrec is not None: wrec[('ebm', b)] = flat(mo_).detach().clone()
-                if rec is not None: rec[('ed', b)] = flat(ed)[ki == 0].detach()   # edge stream after block b (u_core: per layer = per block when T = 1)
+                if rec is not None: rec[('ed', b)] = flat(ed)[ki == 0].detach()   # edge stream after block b
                 b += 1
             if cond is not None: node = node + cond[None]
             edf = flat(ed)
@@ -202,7 +199,7 @@ class PETGen:
             if wrec is not None: wrec[('comb', l)] = comb.detach().clone()
         def head(x, pre):
             x = F.silu(F.linear(x, P[pre + '.0.weight'], P[pre + '.0.bias'])); return F.silu(F.linear(x, P[pre + '.2.weight'], P[pre + '.2.bias']))
-        if wrec is not None:                                     # DG: taps on the two read-out streams (gradients = read-out directions)
+        if wrec is not None:                                     # taps on the two read-out streams (gradients = read-out directions)
             zn = torch.zeros_like(node, requires_grad=True); ze = torch.zeros_like(edge_in, requires_grad=True); node = node + zn; edge_in = edge_in + ze
             wrec['taps'] = (zn, ze); wrec['ki'] = ki.detach().clone(); wrec['kj'] = kj.detach().clone(); wrec['fce'] = fc[ki, slot].detach().clone()
         en = F.linear(head(node, 'node_heads.energy.0'), P['node_last_layers.energy.0.energy___0.weight'], P['node_last_layers.energy.0.energy___0.bias'])[:, 0]

@@ -2,7 +2,7 @@
 (backend.predict) on one structure from each of the first 12 MAD-test subsets plus five molecules, and measure the
 energy scale (official dE / raw dE on a rattled copy). Untrained seeds are rebuilt in metatrain exactly as
 make_untrained.py builds them (same seed, reset_parameters on every submodule) and compared the same way.
-Writes results/verify/<name>.json.
+Writes results/verify/<name>.json (differences in raw energy units; 1 raw unit = scale eV, about 2.72 eV).
 usage: python experiments/00_verify_replica.py <checkpoint name> [--untrained-seed N]"""
 import sys, os, json, collections, warnings, argparse
 import numpy as np, torch, ase.io

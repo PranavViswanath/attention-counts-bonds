@@ -1,9 +1,10 @@
-"""u_core for the PET family (exec-ed by u_core.py when PET_GEN=1): the same globals the core-test scripts use
-(m, P, KEYS, ORIG, fwd3, NL, H, SC, xh_graph, DIRS, ROW2, ROW3, NVAL, CAP, DFIX, RS, F, Atoms), backed by pet_gen.PETGen
-(verified per checkpoint against official metatrain: verify_gen_<name>.json). "Layers" are attention blocks
-(NL = num_gnn_layers x num_attention_layers). Conditioned checkpoints (pet-omol) get charge 0 and the lowest spin
-multiplicity allowed by the electron count (singlet / doublet), as a user would run them. Only the amod / rec / idshift
-hooks exist here; other u_core hooks raise."""
+"""The checkpoint in $PET_CKPT (default checkpoints/pet-mad-s-v1.6.0.ckpt) loaded into acb.pet, with the hydride frames
+used throughout.
+  xh_graph(X, k, r)   X with k hydrogens on symmetric directions; the first at distance r, the others at DFIX[X]
+                      (1.10 A for Li..F, 1.45 A for Na..Cl)
+  fwd3(g, **hooks)    energy in eV (raw energy x the scale in results/verify/<checkpoint>.json, written by experiment 00)
+  CAP[X]              octet valence min(n, 8 - n), n = valence electrons
+Neutral systems; spin multiplicity by electron parity (only used by spin-conditioned checkpoints)."""
 import numpy as np, torch, math, os, json
 import torch.nn.functional as F
 from ase import Atoms
@@ -34,8 +35,8 @@ def xh_graph(X, k, r, Y='H', d0=None):
 SPIN_SHIFT = [0]
 def fwd3(g, amod=None, rec=None, idshift=None, kmod=None, kgeo=None, hmod=None, omod=None, emod=None, wrec=None, imod=None, cmod=None, **kw):
     bad = [k_ for k_, v in kw.items() if v is not None]
-    if bad: raise NotImplementedError(f'u_core_gen: hooks {bad} not available')
-    spin = 1 + int((int(g['Z'].sum().item()) + SPIN_SHIFT[0]) % 2)     # SPIN_SHIFT: matched-spin steering (FAM2); 0 = by electron parity
+    if bad: raise NotImplementedError(f'hooks {bad} not available')
+    spin = 1 + int((int(g['Z'].sum().item()) + SPIN_SHIFT[0]) % 2)
     E = _G.fwd(g, amod=amod, rec=rec, idshift=idshift, charge=0, spin=spin, kmod=kmod, kgeo=kgeo, hmod=hmod, omod=omod, emod=emod, wrec=wrec, imod=imod, cmod=cmod)
     m.meta = _G.meta_
     if rec is not None and 'en' in rec: rec['en'] = rec['en'] * SC
@@ -47,3 +48,12 @@ def set_sigma(l_target, sig_new):
         newrow = torch.cat([(1 - sn)[:, None], row[:, 1:] * (sn / s.clamp_min(1e-12))[:, None]], 1)
         A = A.clone(); A[0, :, 0, :] = newrow; return A
     return amod
+
+
+def clean_json(o):
+    """NaN and inf -> None, numpy scalars -> Python, so results are strict JSON."""
+    if isinstance(o, dict): return {k: clean_json(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)): return [clean_json(v) for v in o]
+    if isinstance(o, (np.floating, float)): return float(o) if np.isfinite(o) else None
+    if isinstance(o, np.integer): return int(o)
+    return o

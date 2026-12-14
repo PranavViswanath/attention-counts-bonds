@@ -3,7 +3,7 @@ import os, json, time, numpy as np
 os.environ.setdefault('OMP_NUM_THREADS', '4')
 import sys; sys.argv = ['u1', 'dft']
 exec(open('u1_dft_matched.py').read().split("if __name__ == '__main__':")[0])
-D = json.load(open('u1_dft_A.json')); T = {key(t): t for t in TASKS}
+D = json.load(open('dft_staircase.json')); T = {key(t): t for t in TASKS}
 def rks_robust(mol, dm0=None):
     for g in ([dm0] if dm0 is not None else []) + ['minao', 'atom', 'huckel', '1e']:
         dm = g if not isinstance(g, str) else _mf(mol, 0.05).get_init_guess(key=g)
@@ -21,4 +21,4 @@ if __name__ == '__main__':
     bad = [kk for kk, v in D.items() if kk.startswith('A:') and v['n_nan'] > 0]; print('retrying', bad, flush=True)
     with Pool(3) as pool:
         for kk, v in pool.imap_unordered(fix, bad):
-            D[kk] = v; print(f'  {kk:10s} B {v["B"]:6.2f} eV  remaining NaN {v["n_nan"]}', flush=True); json.dump(D, open('u1_dft_A.json', 'w'), indent=0)
+            D[kk] = v; print(f'  {kk:10s} B {v["B"]:6.2f} eV  remaining NaN {v["n_nan"]}', flush=True); json.dump(D, open('dft_staircase.json', 'w'), indent=0)

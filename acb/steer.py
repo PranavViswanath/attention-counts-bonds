@@ -1,14 +1,15 @@
-"""Spectator-free set steering on natural sites (exec after a core that defines fwd3, xh_graph, DFIX, NL, dev).
-U12's intervention (count read live from the layer-0 shares, every layer's shares set to the element's own hydride-frame
-curve at count + dk) made spectator-free for atoms with spectators: the site's centre row is renormalised over
-sink + bonded tokens B (sigma_sf = bonded / (bonded + sink)), each bonded row over sink + own + other bonded
-(rho_sf = other bonded / that mass); only that mass is redistributed, every spectator entry is left as it is. With no
-spectators (hydride frames) this is exactly U12's steer. ortho: U12's control, a push of the same length orthogonal to
-the curve's mean tangent (per layer, per family)."""
+"""Reading an atom's bond count off its attention, and setting it.
+For atom X (atom 0) with bonded tokens B, per block and head:
+  centre-row share   sigma = attention X pays to B / (that + attention X keeps on its own token)
+  bond-row share     rho   = attention each bond token pays to X's other bond tokens / (that + to X and to itself)
+sf_curves(X): sigma and rho in the hydride frames X H_k at the fixed distance, k = 1..6 (k = 0 is 0 by definition):
+X's count curve. steer_sf(Cc, Ce, B, dk): reads the count kappa from block 0's sigma on that curve, then sets every
+block's sigma and rho to the curve's values at kappa + dk, redistributing only the attention among X's own token and
+B. ortho_dirs_sf: the control, the same-length push in a random direction orthogonal to the curve's mean tangent."""
 import numpy as np, torch
-from .core import fwd3, xh_graph, DFIX, NL, dev, m
+from .core import fwd3, xh_graph, DFIX, NL, H, dev, m
 def sf_curves(X):
-    Cc = np.zeros((NL, 7, 8)); Ce = np.zeros((NL, 6, 8))
+    Cc = np.zeros((NL, 7, H)); Ce = np.zeros((NL, 6, H))
     for k in range(1, 7):
         As = {}
         def grab(l, A): As[l] = A.detach(); return A
@@ -25,12 +26,12 @@ def ortho_dirs_sf(Cc, Ce, seed):
     rr = np.random.default_rng(seed); out = ([], [])
     for which, C in ((0, Cc), (1, Ce)):
         for l in range(NL):
-            t = C[l][-1] - C[l][1]; t = t / np.linalg.norm(t); z = rr.standard_normal(8); z -= (z @ t) * t; z /= np.linalg.norm(z)
+            t = C[l][-1] - C[l][1]; t = t / np.linalg.norm(t); z = rr.standard_normal(H); z -= (z @ t) * t; z /= np.linalg.norm(z)
             out[which].append(torch.tensor(z, dtype=torch.float32, device=dev))
     return out
 def steer_sf(Cc, Ce, B, dk, ortho=None, st_out=None, write=None):
     """B: list of the site's bonded token indices (atom 0's sequence). Returns an amod. The count is read on (Cc, Ce);
-    the shares are written on write = (Ccw, Cew) if given (U12's 'shared' curve), else on (Cc, Ce)."""
+    the shares are written on write = (Ccw, Cew) if given (one shared curve for every element), else on (Cc, Ce)."""
     Wc, We = (Cc, Ce) if write is None else write
     cmc, cme = Cc[0].mean(1), Ce[0].mean(1); Tc = [torch.tensor(Wc[l], dtype=torch.float32, device=dev) for l in range(NL)]
     Te = [torch.tensor(We[l], dtype=torch.float32, device=dev) for l in range(NL)]; st = {} if st_out is None else st_out; B = list(B)
@@ -63,7 +64,7 @@ def bonded_tokens(g, idx):
 
 
 # ---------------------------------------------------------------- shared helpers (frames, binding, share setting)
-RSB = np.r_[np.arange(0.80, 2.001, 0.10), 4.5]          # U12's radial grid; the last point is the far reference
+RSB = np.r_[np.arange(0.80, 2.001, 0.10), 4.5]          # radial grid; the last point is the far reference
 
 
 def binding(X, k, make=None, rs=RSB):
