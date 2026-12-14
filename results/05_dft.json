@@ -297,5 +297,7 @@
  "pet_steps_ge_1": 14,
  "mae_k_le_cap": 0.16315952236382714,
  "mae_k_gt_cap": 0.4246976495332508,
- "cells_k_le_cap": 32
+ "cells_k_le_cap": 32,
+ "max_abs_err_k_le_cap": 0.5050630016548894,
+ "max_abs_err_k_gt_cap": 2.252406659556698
 }
